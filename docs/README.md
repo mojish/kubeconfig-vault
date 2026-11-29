@@ -47,7 +47,15 @@ kubeconfig-vault --state-dir "$demo/vault" setup "$demo/config"
 kubeconfig-vault --state-dir "$demo/vault" status
 ```
 
-When you finish, run `kubeconfig-vault --state-dir "$demo/vault" stop` to close the demo helper. The demo cannot log in to a cluster. For your own kubeconfig, run `kubeconfig-vault setup --check FILE` first. Each user needs either an inline token or both embedded client certificate fields. Certificate fields require complete base64-encoded PEM. A literal `...` is a placeholder. For a private cluster CA, use its real public CA bundle. Leave TLS verification enabled.
+When you finish, run `kubeconfig-vault --state-dir "$demo/vault" stop` to close the demo helper. The demo cannot log in to a cluster. If you are done with the demo, remove only its uniquely labeled `Kubeconfig Vault` credential from your key. For your own kubeconfig, run `kubeconfig-vault setup --check FILE` first. Each user needs either an inline token or both embedded client certificate fields. Certificate fields require complete base64-encoded PEM. A literal `...` is a placeholder. For a private cluster CA, use its real public CA bundle. Leave TLS verification enabled.
+
+## Manage the security-key credential
+
+New setup, import, and backup restore create a discoverable credential. Choose your external security key in the browser prompt. On a compatible YubiKey, look under `localhost` in Yubico Authenticator’s Passkeys list for the `Kubeconfig Vault` label and suffix shown in the browser. Older vaults can still unlock with valid non-discoverable credentials that stay hidden from the list. If an older helper is still running, enrollment asks you to stop it. Run `kubeconfig-vault stop` for the same state directory and retry.
+
+Kubernetes tokens and client private keys remain encrypted on the computer. The YubiKey credential lets the browser use WebAuthn PRF to unlock the vault’s age file key. Deleting the passkey removes that unlock route. Clients can still use Kubernetes credentials they already received, and a verified backup and its offline recovery key still work.
+
+If the browser cancels or fails enrollment, check its prompt for details. The browser may report the same failure for several causes. Before trying again, check that the key supports discoverable credentials, has room for another passkey, and works with your browser’s WebAuthn PRF support. If the key created an entry before a later step failed, the page shows its label. Run `kubeconfig-vault status` for the attempted state directory and confirm the attempt did not create a vault before removing only that labeled entry. Keep credentials for working vaults. [Manage passkeys in Yubico Authenticator](https://docs.yubico.com/software/yubikey/tools/authenticator/auth-guide/fido2.html)
 
 ## Connect with kubectl or Freelens
 
@@ -61,7 +69,7 @@ Freelens can share the same session when it reads the linked file. If it uses an
 | You return to the browser after approving | A completed page stops checking the helper. If the page was in the background long enough to lose its final confirmation, check kubectl or Freelens for the result. For an unlock, `kubeconfig-vault status` shows whether the session is active. |
 | A client reports that its credential is not approved for the cluster | Check that it uses the client path selected during setup. An old copy can refer to a previous credential ID, server, or TLS configuration. A locked helper rejects these stale requests before opening the browser. |
 | The browser’s security-key prompt was dismissed | Automatic requests can retry after 30 seconds. Run `kubeconfig-vault unlock` to retry immediately. |
-| Yubico Authenticator has no entry for the vault | The vault creates a non-discoverable credential. A successful unlock tests it directly. |
+| Yubico Authenticator has no entry for the vault | Check the intended YubiKey and the `localhost` entries. An older vault can unlock successfully with a hidden credential. |
 | A running client still works just after `lock` | The helper clears its session immediately. It asks clients to fetch credentials again within 60 seconds, or sooner if the session or a recognized credential expires. A client that honors this deadline can keep using its cached credential until refresh. A copied token or private key can still work for as long as the API server accepts it. An established watch, port-forward or shell can also stay connected. For urgent containment, contact the cluster administrator. |
 
 ## Edit and save
@@ -103,15 +111,15 @@ After saving an edit, run `kubeconfig-vault backup --compare cluster-backup.age`
 | --- | --- |
 | The generated client file was deleted, but your kubeconfig still links to the vault | Run `kubeconfig-vault status`. If it suggests `kubeconfig-vault config repair`, run it and approve with the security key. This restores the last encrypted save. Select your context or namespace again if you changed it afterward. |
 | You have a new laptop | Install the CLI. In an unused state directory, run `kubeconfig-vault restore cluster-backup.age`. Use the offline key and enroll the security key you want to use. Then run `kubeconfig-vault config link` at the intended client path. |
-| You lost the security key on a laptop that still has the old vault | Use [a separate vault and client path](#replace-a-lost-security-key-on-the-same-laptop) to test the replacement. |
+| You lost the security key or want a discoverable credential for an older vault | Use [a separate vault and client path](#replace-a-lost-security-key-or-switch-to-a-discoverable-credential) to test the replacement. |
 | You need a portable plaintext copy and have the offline key | Run `kubeconfig-vault recover cluster-backup.age --out recovered-config`. Choose a new file. The output contains live credentials and embedded CA certificates. |
 | You still have the YubiKey and want a plaintext copy of the latest save | Run `kubeconfig-vault export latest-config` and approve fresh authentication. Use a new output filename. |
 
 Only restore a backup from storage you trust. If the encrypted generation or its metadata is unavailable, follow the action printed by `status`. Repair is limited to a missing generated client file. [Status and repair details](INTERFACE.md#status-and-repair)
 
-### Replace a lost security key on the same laptop
+### Replace a lost security key or switch to a discoverable credential
 
-Use your encrypted backup, offline recovery key, and replacement security key. Pick unused paths for both the new vault and its client file:
+A newly enrolled credential has its own PRF secret. Editing `metadata.json` cannot convert an existing vault. Create a current encrypted backup with `kubeconfig-vault backup cluster-backup.age` and verify it with `kubeconfig-vault recover cluster-backup.age --check`. If the original vault is unavailable, verify the most recent trusted backup you have. Use its offline key and the security key you want to enroll. Pick unused paths for both the new vault and its client file:
 
 ```sh
 new_vault="$HOME/.kcv-replacement"
@@ -121,7 +129,14 @@ kubeconfig-vault --state-dir "$new_vault" config link --kubeconfig "$new_config"
 kubectl --kubeconfig "$new_config" get namespaces
 ```
 
-Use a read-only kubectl command your account is allowed to run. Once verified, you can select the new client path in Freelens and set `KUBECONFIG` to it in your shell. Keep the old files until you have verified access and saved a fresh backup.
+During `restore`, select the intended external key to enroll a new discoverable credential. Use a read-only kubectl command your account is allowed to run. Then create and verify a fresh backup from the new state directory:
+
+```sh
+kubeconfig-vault --state-dir "$new_vault" backup replacement-backup.age
+kubeconfig-vault --state-dir "$new_vault" recover replacement-backup.age --check
+```
+
+Keep the old vault and its working credential until the new client access and backup are verified. You can then set `KUBECONFIG` to the new client path in your shell or select it in Freelens.
 
 ## Undo setup
 

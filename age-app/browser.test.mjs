@@ -163,8 +163,8 @@ try {
   assert.equal(await readFile(source, "utf8"), original);
   await assert.rejects(stat(source + ".before-kubeconfig-vault"), { code: "ENOENT" });
   let daemonLog = "";
-  async function startDaemon() {
-    const child = spawn(executable, ["--state-dir",state,"--browser",launcher,"serve"], {stdio:["ignore","ignore","pipe"]});
+  async function startDaemon(program = executable) {
+    const child = spawn(program, ["--state-dir",state,"--browser",launcher,"serve"], {stdio:["ignore","ignore","pipe"]});
     children.push(child);
     child.stderr.on("data", chunk => daemonLog += chunk);
     await waitFor(async()=>{try{return(await stat(join(state,"session.sock"))).isSocket()}catch{return false}},"private daemon socket");
@@ -193,15 +193,35 @@ try {
   const call=(method,params={})=>cdp(method,params,sessionId);
   const evaluate=async expression=>{const r=await call("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(r.exceptionDetails)throw new Error("Synthetic page evaluation failed");return r.result.value};
   await call("Page.enable");await call("Runtime.enable");await call("Network.enable");await call("WebAuthn.enable",{enableUI:false});
-  const virtualKeyOptions = {protocol:"ctap2",ctap2Version:"ctap2_1",transport:"usb",hasResidentKey:false,
-    hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true,hasPrf:true};
-  const originalKey = await call("WebAuthn.addVirtualAuthenticator", {options:virtualKeyOptions});
-  let navigated=0; const visibleSteps = new Set();
+  async function addKey(options = {}) {
+    const { authenticatorId } = await call("WebAuthn.addVirtualAuthenticator", {options:{
+      protocol:"ctap2", ctap2Version:"ctap2_1", transport:"usb", hasResidentKey:true,
+      hasUserVerification:true, isUserVerified:true, automaticPresenceSimulation:true, hasPrf:true, ...options,
+    }});
+    return authenticatorId;
+  }
+  const removeKey = authenticatorId => call("WebAuthn.removeVirtualAuthenticator", {authenticatorId});
+  async function keyEntries(authenticatorId) {
+    // Keep only display metadata. CDP also returns the synthetic private key.
+    const { credentials } = await call("WebAuthn.getCredentials", {authenticatorId});
+    return credentials.map(({ isResidentCredential, rpId, userName, userDisplayName }) =>
+      ({ isResidentCredential, rpId, userName, userDisplayName }));
+  }
+  function checkResidentEntry(entry) {
+    assert.equal(entry.isResidentCredential, true);
+    assert.equal(entry.rpId, "localhost");
+    assert.match(entry.userName, /^Kubeconfig Vault [0-9a-f]{12}$/);
+    assert.equal(entry.userDisplayName, entry.userName);
+  }
+  const readMetadata = () => readFile(join(state,"current","metadata.json"),"utf8").then(JSON.parse);
   // Older published binaries can run the same integration harness.
-  const expectsApprovalExplanation = async () => !process.env.KUBE_UNLOCK_TEST_BINARY || (await cli("help","setup")).includes("enroll, encrypt, and verify");
-  let expectPurpose = !previous && await expectsApprovalExplanation();
+  const setupHelpIncludes = async text => !process.env.KUBE_UNLOCK_TEST_BINARY || (await cli("help","setup")).includes(text);
+  let expectPurpose = !previous && await setupHelpIncludes("enroll, encrypt, and verify");
+  let expectDiscoverable = !previous && await setupHelpIncludes("discoverable credential");
+  const originalKey = await addKey({hasResidentKey:expectDiscoverable});
   const seenPurposes = new Map();
-  async function complete(operation, buttonId = "continue"){
+  let navigated=0; const visibleSteps = new Set();
+  async function complete(operation, buttonId = "continue", declineStep = null){
     await waitFor(async()=>{
       const opened=await urls();
       if(opened.length>navigated){
@@ -220,9 +240,10 @@ try {
       if(operation.done)return true;
       if(await evaluate("document.body?.textContent.trim()==='Forbidden'"))throw new Error("Private-file redirect was rejected by HTTP navigation checks");
       const page=await evaluate(`(()=>{
-        const button=document.getElementById(${JSON.stringify(buttonId)});
+        const step=document.querySelector("#progress")?.innerText;
+        const button=document.getElementById(step===${JSON.stringify(declineStep)}?"decline":${JSON.stringify(buttonId)});
         if (!button || button.disabled) return null;
-        const visible={step:document.querySelector("#progress").innerText, title:document.querySelector("#title")?.innerText,
+        const visible={step, title:document.querySelector("#title")?.innerText,
           reason:document.querySelector("#reason")?.innerText, canDecline:document.querySelector("#decline")?.disabled === false};
         button.click(); return visible;
       })()`);
@@ -238,24 +259,41 @@ try {
     return await operation.promise;
   }
   async function successful(operation){const r=await complete(operation);if(r.code!==0)throw new Error("Synthetic browser/CLI operation failed: "+r.stderr);return r}
+  async function confirmRecovery(operation) {
+    const pages = (await urls()).length;
+    await waitFor(() => operation.output.includes("Press Enter to show it"), "recovery reveal prompt");
+    operation.child.stdin.write("\n");
+    await waitFor(() => operation.output.includes("Type saved"), "recovery confirmation prompt");
+    const key = operation.output.match(/\bAGE-SECRET-KEY-[A-Z0-9-]+\b/)?.[0];
+    assert.ok(key, "No synthetic recovery key was shown");
+    assert.equal((await urls()).length, pages);
+    operation.child.stdin.write("verify\n");
+    await waitFor(() => operation.output.includes("input is hidden"), "hidden confirmation prompt");
+    operation.child.stdin.end(key + "\r");
+    return key;
+  }
   const clientAlias = join(root,"config-alias");
   await symlink("source",clientAlias);
   const importing = launch(["setup", clientAlias], { terminal: true });
-  await waitFor(() => importing.output.includes("Press Enter to show it"), "recovery reveal prompt");
-  importing.child.stdin.write("\n");
-  await waitFor(() => importing.output.includes("Type saved"), "recovery confirmation prompt");
-  const savedKey = importing.output.match(/\bAGE-SECRET-KEY-[A-Z0-9-]+\b/)?.[0];
-  assert.ok(savedKey, "No synthetic recovery key was shown");
-  assert.deepEqual(await urls(), []);
-  importing.child.stdin.write("verify\n");
-  await waitFor(() => importing.output.includes("input is hidden"), "hidden confirmation prompt");
-  importing.child.stdin.end(savedKey + "\r");
+  const savedKey = await confirmRecovery(importing);
   await successful(importing);
   if (expectPurpose) {
     assert.match(importing.output, /Setup will open a local browser page/);
     assert.match(seenPurposes.get("Create and verify a YubiKey-protected vault"), /encrypt the kubeconfig/);
   }
   assert.match(importing.stdout,/Security key verified/);
+  const originalEntries = await keyEntries(originalKey);
+  assert.equal(originalEntries.length, 1);
+  const [originalEntry] = originalEntries;
+  if (!expectDiscoverable) {
+    assert.equal(originalEntry.isResidentCredential, false);
+    assert.equal(originalEntry.rpId, "localhost");
+  } else {
+    checkResidentEntry(originalEntry);
+    assert.match(importing.stdout, /Yubico Authenticator/);
+  }
+  const initialMetadata = await readMetadata();
+  assert.ok(initialMetadata.identity.startsWith("AGE-PLUGIN-FIDO2PRF-1"));
   assert.equal(importing.output.split(savedKey).length - 1, 1, "verification echoed the recovery key");
   await assert.rejects(stat(recovery), { code: "ENOENT" });
   for(const step of ["Step 1 of 3","Step 2 of 3","Step 3 of 3"])assert.ok(visibleSteps.has(step),"Missing enrollment progress step");
@@ -285,7 +323,8 @@ try {
   if (previous) {
     await rm(legacyExecutable);
     await rename(candidate, executable);
-    expectPurpose = await expectsApprovalExplanation();
+    expectPurpose = await setupHelpIncludes("enroll, encrypt, and verify");
+    expectDiscoverable = await setupHelpIncludes("discoverable credential");
   } else {
     await rename(legacyExecutable, executable);
   }
@@ -352,6 +391,7 @@ try {
   if (previous) console.log("PASS: upgraded an existing vault after kubectl rewrote the previous version's linked config.");
   kubectlConfig("set-context", "--current", "--namespace", "vault-test");
   const warm=kube();assert.equal((await warm.promise).code,0);assert.equal((await urls()).length,before+1);
+  assert.deepEqual(await keyEntries(originalKey), [originalEntry]);
   const cached=JSON.parse(await cli("status"));assert.equal(cached.unlocked,true);assert.ok(Date.parse(cached.expires_at)-Date.now()>3500000);
   assert.deepEqual(await evaluate("[localStorage.length,sessionStorage.length]"),[0,0]);
   console.log("PASS: real kubectl to synthetic HTTPS API, concurrent unlock sharing, one-hour cache, empty browser storage.");
@@ -553,6 +593,11 @@ try {
   }, "retried helper to stop");
   daemon = await startDaemon();
   console.log("PASS: a killed save preserved the plaintext edit and previous backup; a normal retry restarted the helper and required fresh approval.");
+  const savedMetadata = await readMetadata();
+  assert.ok(savedMetadata.identity === initialMetadata.identity && savedMetadata.recovery === initialMetadata.recovery,
+    "save replaced the enrolled identity or recovery recipient");
+  assert.deepEqual(await keyEntries(originalKey), [originalEntry]);
+  if (previous) console.log("PASS: the previous binary's hidden credential survived repeated setup, cold unlock, session reuse, and a verified save.");
   const savedProjection = await readFile(generatedConfig, "utf8");
   assert.equal(kubectlConfig("current-context"), "second");
   assert.equal(kubectlConfig("view","--minify","-o","jsonpath={.contexts[0].context.namespace}"), "vault-test");
@@ -694,11 +739,94 @@ try {
   await successful(launch(["history","prune","--keep","1"]));
   assert.equal((await readdir(join(state,"generations"))).length,1);
 
+  // A restore must refuse to replace a configured vault before opening a page.
+  const oldState=state, oldGeneration=await readlink(join(state,"current"));
+  const oldCipher=await readFile(join(state,"current","vault.age"));
+  const oldPages=(await urls()).length;
+  assert.match((await launch(["restore",backup,"--key",recovery]).promise).stderr, /unused vault directory/);
+  assert.equal((await urls()).length, oldPages);
+  assert.equal((await successful(kube("synthetic", generatedConfig))).code, 0);
+
   // Simulate losing the original key and helper. Keep the old files aside for the later rollback checks.
   await Promise.all([once(short,"exit"),cli("stop")]);
-  await call("WebAuthn.removeVirtualAuthenticator", {authenticatorId:originalKey.authenticatorId});
-  const oldState = state, offlineState = join(root,"old-state-offline");
+  await removeKey(originalKey);
+  const offlineState = join(root,"old-state-offline");
   await rename(oldState, offlineState);
+
+  if (previous && expectDiscoverable) {
+    state = join(root,"old-helper");
+    const oldHelper = await startDaemon(previous);
+    const beforeEnrollment = (await urls()).length;
+    for (const args of [
+      ["setup",source,"--recovery-key",recovery],
+      ["import",source,"--recovery-key",recovery],
+      ["restore",backup,"--key",recovery],
+    ]) {
+      const rejected = launch(args);
+      await waitFor(async () => {
+        assert.equal((await urls()).length,beforeEnrollment,"an older helper opened an enrollment page");
+        return rejected.done;
+      }, "stale helper enrollment rejection");
+      const result = await rejected.promise;
+      assert.equal(result.code,1);
+      assert.match(result.stderr,/running helper does not support discoverable enrollment/);
+      await assert.rejects(stat(join(state,"current")), {code:"ENOENT"});
+      await assert.rejects(stat(rollback), {code:"ENOENT"});
+      assert.equal(await readFile(source,"utf8"),original);
+    }
+    await Promise.all([once(oldHelper,"exit"),cli("stop")]);
+    console.log("PASS: the new CLI refused setup, import and restore with an older helper before opening an enrollment page.");
+  }
+
+  if (expectDiscoverable) {
+    for (const [name, options, declineStep, message, entryCount] of [
+      ["no-resident", {hasResidentKey:false}, null, /security key may not meet|requirement could not be met/, 0],
+      ["no-prf", {hasPrf:false}, null, /did not report PRF support/, 1],
+      ["cancelled", {}, "Step 2 of 3", /Request declined/, 1],
+    ]) {
+      state = join(root, name);
+      const key = await addKey(options);
+      const failingDaemon = await startDaemon();
+      const operation = declineStep
+        ? launch(["setup",source], {terminal:true})
+        : launch(["import",source,"--recovery-key",recovery]);
+      if (declineStep) await confirmRecovery(operation);
+      assert.notEqual((await complete(operation, "continue", declineStep)).code, 0);
+      const feedback = await waitFor(async () => {
+        const value = await evaluate("document.querySelector('#continue').textContent === 'Session closed' && document.querySelector('#message').textContent");
+        return typeof value === "string" && message.test(value) && value;
+      }, `enrollment failure message for ${name}`);
+      const entries = await keyEntries(key);
+      assert.equal(entries.length, entryCount);
+      if (entryCount) {
+        checkResidentEntry(entries[0]);
+        assert.ok(feedback.includes(`look for “${entries[0].userName}” under localhost`));
+      }
+      await assert.rejects(stat(join(state,"current")), {code:"ENOENT"});
+      await assert.rejects(stat(rollback), {code:"ENOENT"});
+      assert.equal(await readFile(source,"utf8"), original);
+      assert.equal(await readlink(join(offlineState,"current")), oldGeneration);
+      assert.ok((await readFile(join(offlineState,"current","vault.age"))).equals(oldCipher));
+      await removeKey(key);
+      await Promise.all([once(failingDaemon,"exit"),cli("stop")]);
+    }
+    console.log("PASS: unsupported resident credentials, missing PRF and cancellation published no vault and preserved the old vault and source.");
+
+    state = join(root,"fresh-import");
+    const importedKey = await addKey();
+    const importedDaemon = await startDaemon();
+    const importSource = await readFile(latest);
+    await successful(launch(["import",latest,"--recovery-key",recovery]));
+    const entries = await keyEntries(importedKey);
+    assert.equal(entries.length,1);
+    checkResidentEntry(entries[0]);
+    assert.ok((await readFile(latest)).equals(importSource), "import changed the source file");
+    assert.equal(JSON.parse((await successful(kube("synthetic",join(state,"current","kubeconfig")))).stdout).gitVersion,"v1.32.0");
+    await Promise.all([once(importedDaemon,"exit"),cli("stop")]);
+    await removeKey(importedKey);
+    console.log("PASS: fresh import enrolled a discoverable credential and unlocked kubectl while preserving the source.");
+  }
+
   state=join(root,"relocated");
   const relocated=join(root,"relocated-cli");
   await copyFile(executable,relocated);
@@ -709,25 +837,36 @@ try {
   assert.notEqual(rejected.code,0,"an unrelated recovery key must fail");
   assert.equal((await urls()).length,beforeWrongKey,"failed recovery opened a browser");
   await assert.rejects(stat(join(state,"current")),{code:"ENOENT"});
-  const replacementKey = await call("WebAuthn.addVirtualAuthenticator", {options:virtualKeyOptions});
-  assert.notEqual(replacementKey.authenticatorId,originalKey.authenticatorId);
+  const replacementKey = await addKey({hasResidentKey:expectDiscoverable});
+  assert.notEqual(replacementKey,originalKey);
   const restored=launch(["restore",backup,"--key",recovery],{program:relocated});
   await successful(restored);
+  const replacementEntries = await keyEntries(replacementKey);
+  assert.equal(replacementEntries.length, 1);
+  if (expectDiscoverable) {
+    checkResidentEntry(replacementEntries[0]);
+    assert.notEqual(replacementEntries[0].userName, originalEntry.userName);
+  }
+  const restoredMetadata = await readMetadata();
+  assert.ok(restoredMetadata.identity !== initialMetadata.identity && restoredMetadata.recovery === initialMetadata.recovery,
+    "restore must enroll a different credential and preserve the recovery recipient");
   const restoredProjection=await readFile(join(state,"current","kubeconfig"),"utf8");
   assert.ok(restoredProjection.includes(state) && restoredProjection.includes(relocated));
-  await cli("lock");
-  const beforeReplacementUnlock = (await urls()).length;
-  const restoredClient = join(state,"current","kubeconfig");
-  const firstRecoveredRequest = await successful(kube("synthetic",restoredClient));
-  assert.equal(JSON.parse(firstRecoveredRequest.stdout).gitVersion,"v1.32.0");
-  const reused = await kube("synthetic",restoredClient).promise;
-  assert.equal(reused.code,0);
-  assert.equal(JSON.parse(reused.stdout).gitVersion,"v1.32.0");
-  assert.equal((await urls()).length,beforeReplacementUnlock+1);
-  console.log("PASS: wrong offline key rejected; a replacement authenticator unlocked the saved credential in new state and two kubectl requests shared one approval.");
   const absentClient = join(root,"new-client");
   await cli("config","link","--kubeconfig",absentClient);
   assert.match(await cli("setup", absentClient), /Already set up/);
+  await cli("lock");
+  const restorePages = (await urls()).length;
+  assert.equal(JSON.parse((await successful(kube("synthetic",absentClient))).stdout).gitVersion,"v1.32.0");
+  const reused = await kube("synthetic",absentClient).promise;
+  assert.equal(reused.code, 0);
+  assert.equal(JSON.parse(reused.stdout).gitVersion,"v1.32.0");
+  assert.equal((await urls()).length, restorePages + 1);
+  assert.deepEqual(await keyEntries(replacementKey), replacementEntries);
+  const replacementBackup = join(root,"replacement-backup.age");
+  await cli("backup",replacementBackup);
+  assert.match(await cli("recover",replacementBackup,"--key",recovery,"--check"), /verified/);
+  console.log("PASS: wrong offline key rejected; a replacement authenticator unlocked kubectl, reused the session and produced a verified fresh backup.");
   await cli("config","unlink","--kubeconfig",absentClient);
   await assert.rejects(stat(absentClient), {code:"ENOENT"});
   const editor=join(root,"fixture-editor");
@@ -874,11 +1013,11 @@ try {
     console.log("PASS: recovery walkthrough verified the older sample backup, recovered the edited namespace, and unlinked the exact original.");
   }
   await cli("stop");
-  await call("WebAuthn.removeVirtualAuthenticator",{authenticatorId:replacementKey.authenticatorId});
+  await removeKey(replacementKey);
   // Restore both credential types when the old helper, plaintext export and
   // enrolled authenticator are unavailable. The backup also holds an expired JWT.
   state = join(root, "mixed-replacement");
-  const lastKey = await call("WebAuthn.addVirtualAuthenticator", {options:virtualKeyOptions});
+  const lastKey = await addKey({hasResidentKey:expectDiscoverable});
   try {
     await successful(launch(["restore", mixedBackup, "--key", recovery]));
     const client = join(state, "current", "kubeconfig");
@@ -896,7 +1035,7 @@ try {
     assert.equal((await urls()).length, before + 1);
   } finally {
     await cli("stop");
-    await call("WebAuthn.removeVirtualAuthenticator", {authenticatorId:lastKey.authenticatorId});
+    await removeKey(lastKey);
   }
   console.log("PASS: after losing the enrolled key, a restored backup served mutual TLS and a valid token with one approval and rejected its expired token locally.");
   await rename(offlineState,oldState);

@@ -9,6 +9,6 @@
     "test:physical": "node physical.test.mjs",
     "audit:security": "npm audit && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./..."
   },
-  "dependencies": { "age-encryption": "0.3.1" },
+  "dependencies": { "@scure/base": "2.4.0", "age-encryption": "0.3.1" },
   "devDependencies": { "esbuild": "0.28.2" }
 }

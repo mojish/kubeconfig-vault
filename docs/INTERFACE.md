@@ -6,10 +6,10 @@ The general form is `kubeconfig-vault [global options] COMMAND`. Put global opti
 
 | Command | Effect |
 | --- | --- |
-| `setup [FILE]` | Validate one source, enroll the key if needed, save an encrypted rollback, and link the client path. Safe to repeat after an interrupted setup. |
+| `setup [FILE]` | Validate one source, enroll a discoverable security-key credential if needed, save an encrypted rollback, and link the client path. Safe to repeat after an interrupted setup. |
 | `setup --check [FILE]` | Validate the input format locally. Reads the selected file and any referenced public CA. Leaves the filesystem untouched and skips browser enrollment and API connectivity checks. |
 | `setup [FILE] --recovery-key KEYFILE` | Set up a new vault using an existing private recovery key file. Complete the same security-key approval in the browser. To resume setup for an existing vault, omit the key option. |
-| `import [SOURCE]` | Create a vault from a source file and leave the source in place. Defaults to `~/.kube/config`. The original still contains the original credentials. |
+| `import [SOURCE]` | Create a vault with a discoverable security-key credential and leave the source in place. Defaults to `~/.kube/config`. The original still contains the original credentials. |
 | `import SOURCE --recovery-key FILE` | Import using a private recovery key you already hold. Useful without a controlling terminal. |
 | `config link [--kubeconfig FILE]` | Attach a client path to an existing vault. An existing supported source gets an encrypted rollback. A previously empty path gets a receipt recording that fact. |
 | `config unlink [--kubeconfig FILE]` | Restore the original at that path, or detach a link whose path was originally empty. |
@@ -46,7 +46,7 @@ Run `kubeconfig-vault help recovery` to choose an operation. Each command has it
 | `backup --compare FILE` | Compare the selected file’s encrypted bytes with the generation active when the comparison starts. Works while locked. Returns 0 for a match and 1 for a difference or read error, with a message identifying the outcome. |
 | `recover VAULT.age [--key FILE] --check` | Verify an encrypted backup and the offline key in memory. |
 | `recover VAULT.age [--key FILE] --out NEW-FILE` | Decrypt a trusted backup into a new portable plaintext kubeconfig. |
-| `restore VAULT.age [--key FILE]` | In an unused state directory, enroll a security key using the trusted backup and its offline key. |
+| `restore VAULT.age [--key FILE]` | In an unused state directory, enroll a new discoverable security-key credential using the trusted backup and its offline key. |
 | `export NEW-FILE` | Authenticate with the security key and export the latest portable plaintext config. |
 | `history prune --keep COUNT` | Authenticate and retain the active generation plus the newest others, up to the requested count. An open edit blocks pruning. Separate backups and rollback copies are preserved. |
 | `recovery-key new FILE` / `recovery-key public FILE` | Create a private hybrid age key file, or print its public recipient. Normal setup generates a recovery key for you. |

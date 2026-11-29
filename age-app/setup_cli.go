@@ -155,7 +155,7 @@ func (s *service) startSetup(path, recoveryFile string) error {
 		return err
 	}
 	if len(r.RecoveryIdentity) != 0 {
-		fmt.Fprintln(os.Stdout, "Security key verified. This vault credential is non-discoverable in Yubico Authenticator.")
+		fmt.Fprintln(os.Stdout, "Security key verified. On a compatible YubiKey, look for the Kubeconfig Vault entry under localhost in Yubico Authenticator’s Passkeys list.")
 	}
 	return nil
 }

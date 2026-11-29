@@ -201,7 +201,24 @@ func (s *service) rpc(r request) (json.RawMessage, error) {
 			return nil, errors.New("daemon did not start; run serve in the foreground for the reason")
 		}
 	}
-	return exchangeRPC(c, r, time.Now().Add(16*time.Minute))
+	// The helper serves the browser bundle. An older process must never
+	// handle an enrollment just because it is already listening.
+	op := r.Op
+	switch op {
+	case "setup":
+		if len(r.RecoveryIdentity) != 0 {
+			r.Op = setupDiscoverableOp
+		}
+	case "import":
+		r.Op = importDiscoverableOp
+	case "restore":
+		r.Op = restoreDiscoverableOp
+	}
+	result, err := exchangeRPC(c, r, time.Now().Add(16*time.Minute))
+	if r.Op != op && err != nil && err.Error() == "unsupported operation" {
+		return nil, errors.New("the running helper does not support discoverable enrollment; run kubeconfig-vault stop for this state directory and retry")
+	}
+	return result, err
 }
 
 func exchangeRPC(c *net.UnixConn, r request, deadline time.Time) (json.RawMessage, error) {
