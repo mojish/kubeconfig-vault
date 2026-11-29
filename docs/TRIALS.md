@@ -16,7 +16,7 @@ curl -fL -o "$trial/original" https://raw.githubusercontent.com/mojish/kubeconfi
   vault setup "$trial/config"
 ```
 
-Save the disposable offline recovery key when the CLI shows it. Complete the three enrollment steps in the browser. Keep the same terminal open.
+Save the disposable offline recovery key when the CLI shows it. Choose your external security key and complete the three enrollment steps in the browser. With discoverable enrollment, note the `Kubeconfig Vault` label and suffix so you can find the disposable entry under `localhost` in Yubico Authenticator. Keep the same terminal open.
 
 ### 2. Back up, edit, and back up again
 
@@ -53,7 +53,7 @@ cmp "$trial/original" "$trial/config" && echo "Original restored exactly"
 vault stop
 ```
 
-Approve unlink with the enrolled security key. The success message means the sample file matches the original byte for byte. The recovered copy still contains the edit. You can now delete the temporary trial directory and discard the disposable recovery key.
+Approve unlink with the enrolled security key. The success message means the sample file matches the original byte for byte. The recovered copy still contains the edit. You can now delete the temporary trial directory and discard the disposable recovery key. If the trial created a discoverable credential, you can remove its uniquely labeled entry from the key.
 
 ## Select the application and test code
 

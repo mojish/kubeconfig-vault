@@ -20,6 +20,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Fresh enrollment uses operation names that pre-discoverable helpers reject.
+const (
+	setupDiscoverableOp   = "setup-discoverable"
+	importDiscoverableOp  = "import-discoverable"
+	restoreDiscoverableOp = "restore-discoverable"
+)
+
 type request struct {
 	Keep             int      `json:"keep,omitempty"`
 	Op               string   `json:"op"`
@@ -182,13 +189,13 @@ func (s *service) handle(parent context.Context, r request) (any, error) {
 		return s.credential(ctx, epoch, r)
 	case "prune":
 		return s.prune(ctx, r.Keep)
-	case "restore":
+	case "restore", restoreDiscoverableOp:
 		return s.restoreBackup(ctx, r)
-	case "setup":
+	case "setup", setupDiscoverableOp:
 		return s.setup(ctx, r)
 	case "undo-setup":
 		return s.undoSetup(ctx, r.Path)
-	case "import":
+	case "import", importDiscoverableOp:
 		return s.importConfig(ctx, r)
 	case "unlock":
 		p, snap, err := s.open(ctx, manualUnlockApproval)

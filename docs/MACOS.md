@@ -55,7 +55,7 @@ Preflight checks the binary and uses kubectl against the test API. The desktop t
 
 | When the script asks | What to do | Evidence of success |
 | --- | --- | --- |
-| Enroll and link | Complete the three numbered browser steps with the USB key. Approve the separate request to link the temporary kubeconfig. Enter a PIN only in Chrome’s security-key dialog. | Enrollment and attachment complete. |
+| Enroll and link | Choose the external USB key and complete the three numbered browser steps. Approve the separate request to link the temporary kubeconfig. Enter a PIN only in Chrome’s security-key dialog. | Enrollment and attachment complete. For a build with discoverable enrollment, the newly labeled `Kubeconfig Vault` entry is visible under `localhost` in Yubico Authenticator. |
 | Unlock for kubectl | Approve the first request. Leave the key connected. | A real kubectl request reaches the local API. Two more processes share the session after context and namespace changes. |
 | Open Freelens | Open the `synthetic` cluster and its **Namespaces** view. If missing, add the printed temporary path under **Preferences → Kubernetes → Kubeconfig Syncs**. Use Command-Shift-G in the file picker. | `vault-test` appears. The script confirms an authenticated namespace-list request. |
 | Reconnect | Quit with Command-Q when asked. The script locks the vault and relaunches Freelens. Open the same cluster, approve the fresh unlock, open **Namespaces**, and quit when prompted. | `vault-test` appears again and the second authenticated request is detected. |

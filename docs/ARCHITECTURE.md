@@ -36,7 +36,11 @@ The client reads an ordinary kubeconfig containing an absolute exec command, clu
 | Vault file key | age generates a fresh file key per encrypted generation. Both the WebAuthn recipient and the offline recovery recipient can unlock it. A cached credential session retains the credential records and approved settings, so it need not retain the file key. |
 | Plaintext edit or export | An explicit edit writes the original YAML to a private file. An export or offline recovery writes a portable kubeconfig to the new path you choose. Each contains usable credentials. |
 
-The Go backend uses age. The bundled browser code uses Typage for WebAuthn PRF recipient operations. The helper authenticates the age header and payload and compares the resulting metadata and connection settings before accepting an unlock. User verification is required. The ceremony does not establish an authenticator’s manufacturer.
+The Go backend uses age. The bundled browser code uses Typage for WebAuthn PRF recipient operations. The helper authenticates the age header and payload and compares the resulting metadata and connection settings before accepting an unlock. User verification is required.
+
+Setup, import, and restore share a browser enrollment step. A local adapter requests a resident credential for `localhost` with cross-platform attachment and a security-key hint. It checks for PRF support and rejects a reported non-resident credential or platform attachment. The request and hint guide browser selection. The ceremony uses no hardware attestation and cannot establish the authenticator’s manufacturer. Fresh enrollment uses helper request names that older versions reject, so a helper left running after upgrade cannot create a hidden credential for the new CLI.
+
+The adapter encodes Typage’s existing `AGE-PLUGIN-FIDO2PRF-…` identity using the credential ID, RP ID and transport hints. Typage uses the stored credential ID for unlock and wrapping, so earlier non-discoverable credentials work through the same path. Saves reuse the stored identity and recovery recipient. Restoring into an unused state directory is the way to enroll a replacement credential. [Replacement procedure](README.md#replace-a-lost-security-key-or-switch-to-a-discoverable-credential)
 
 ## Browser handoff
 
