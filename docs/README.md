@@ -152,4 +152,17 @@ If unlink stops after replacing the client, close your editor and retry. Vault a
 
 If a killed writer left a `.lock` file, follow the [client lock guidance](INTERFACE.md#setup-and-client-files) before retrying. An alias and its resolved target can each have a lock.
 
+## Start again with a fresh vault
+
+Close kubectl, Freelens, and any open editor. Save or discard an unfinished edit. To keep changes made since setup, first run `kubeconfig-vault backup before-reset.age` and keep the backup and its offline recovery key outside the vault directory.
+
+```sh
+kubeconfig-vault reset
+kubeconfig-vault setup
+```
+
+Type `reset` to confirm permanent deletion of all local generations. If setup linked a client, reset first restores its exact original plaintext kubeconfig, which may request security-key approval. A link at a previously empty path is removed. For a custom client, pass the same file to both commands. If you linked several clients, run `kubeconfig-vault config unlink --kubeconfig FILE` for each additional client first.
+
+Reset also stops the helper. You can run it again after an interruption. Separate backups still work with their recovery key. The executable stays installed. The discoverable credential on your security key also stays there. Fresh setup enrolls a new one.
+
 [All commands and supported inputs](INTERFACE.md) · [Where keys and credentials live](ARCHITECTURE.md) · [Contributor guide](DEVELOPMENT.md)

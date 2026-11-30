@@ -1008,6 +1008,15 @@ try {
     assert.equal(view.status, 0);
     assert.equal(view.stdout, "practice");
     assert.equal((await urls()).length, beforeRecovery, "offline recovery requested a key touch");
+    if ((await cli("--help")).includes("reset [FILE]")) {
+      await successful(launch(["reset", fileKeySource, "--yes"]));
+      await assert.rejects(stat(state), {code: "ENOENT"});
+      assert.deepEqual(await readFile(fileKeySource), trialOriginal);
+      assert.match(await cli("recover", after, "--key", recovery, "--check"), /verified/);
+      await successful(launch(["setup", fileKeySource, "--recovery-key", recovery]));
+      assert.equal(await readlink(fileKeySource), join(state, "current", "kubeconfig"));
+      console.log("PASS: reset restored the original, removed all generations, preserved the external backup and allowed a fresh enrollment.");
+    }
     await successful(launch(["config","unlink","--kubeconfig",fileKeySource]));
     assert.deepEqual(await readFile(fileKeySource), trialOriginal);
     console.log("PASS: recovery walkthrough verified the older sample backup, recovered the edited namespace, and unlinked the exact original.");

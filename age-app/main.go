@@ -38,6 +38,16 @@ func (s *service) serve() error {
 	if err := privateDir(s.state); err != nil {
 		return err
 	}
+	stateLock, err := lockStateDirectory(s.state, unix.LOCK_SH)
+	if err != nil {
+		return err
+	}
+	defer stateLock.Close()
+	if resetting, err := existsEntry(filepath.Join(s.state, resetMarker)); err != nil {
+		return err
+	} else if resetting {
+		return errors.New("interrupted vault reset; run kubeconfig-vault reset to finish")
+	}
 	fd, err := unix.Open(filepath.Join(s.state, "daemon.lock"), unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
 	if err != nil {
 		return errors.New("cannot open daemon lock")
@@ -436,6 +446,9 @@ func run(args []string) error {
 		return errors.New("cannot resolve application executable")
 	}
 	s := &service{state: *state, executable: installedCommand(executable), browser: *browser, ttl: time.Duration(*seconds) * time.Second, stop: make(chan struct{})}
+	if a[0] == "reset" {
+		return s.resetCommand(a[1:])
+	}
 	if a[0] == "setup" {
 		return s.setupCommand(a[1:])
 	}

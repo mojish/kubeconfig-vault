@@ -13,6 +13,7 @@ The general form is `kubeconfig-vault [global options] COMMAND`. Put global opti
 | `import SOURCE --recovery-key FILE` | Import using a private recovery key you already hold. Useful without a controlling terminal. |
 | `config link [--kubeconfig FILE]` | Attach a client path to an existing vault. An existing supported source gets an encrypted rollback. A previously empty path gets a receipt recording that fact. |
 | `config unlink [--kubeconfig FILE]` | Restore the original at that path, or detach a link whose path was originally empty. |
+| `reset [FILE] [--yes]` | Restore the selected linked client, stop the helper and erase every local generation. Uses the same file selection as setup. `--yes` skips the typed confirmation. Open edits, additional linked clients and unexpected files block deletion. [Fresh setup](README.md#start-again-with-a-fresh-vault) |
 | `config repair [--kubeconfig FILE]` | Authenticate and rebuild a missing generated kubeconfig for an already linked client. |
 
 `setup`, `config link`, `config unlink` and `config repair` use the single file selected by `KUBECONFIG`, or `~/.kube/config` by default. Empty entries and repeats of the same absolute path can appear alongside the selected file. If the list contains multiple different files or only separators, select a file explicitly. Existing aliases to a source follow the link at its resolved target. Setup prints the target before replacing it. Relative CA paths resolve against the selected client path.

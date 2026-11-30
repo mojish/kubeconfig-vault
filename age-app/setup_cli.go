@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 func setupPath(args []string) (string, error) {
@@ -261,6 +263,13 @@ func (s *service) clientLink(action string, args []string) error {
 		}
 	}
 	// Compatibility with old plaintext rollback and links with no original.
+	// These changes happen outside the daemon and must also exclude a reset.
+	stateLock, err := lockStateDirectory(s.state, unix.LOCK_SH)
+	if err == nil {
+		defer stateLock.Close()
+	} else if action != "unlink" || !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return withClientLocks(path, entry, func() error {
 		actual, err := clientEntry(s.state, path)
 		if err != nil || actual != entry {

@@ -22,6 +22,7 @@ Everyday commands
 Backup and recovery
   backup FILE.age              Save an encrypted copy.
   help recovery                Restore a backup or check your offline key.
+  reset [FILE]                 Undo setup and erase the local vault.
 
 Use "kubeconfig-vault help COMMAND" for examples.
 More topics: config, advanced, options.`
@@ -85,6 +86,17 @@ Setup selects ~/.kube/config or the single file named by KUBECONFIG.
 To validate a file without enrollment, run kubeconfig-vault setup --check FILE.
 If you already have a hybrid age key from kubeconfig-vault recovery-key new FILE,
 add --recovery-key FILE during setup. Browser approval is still required.`
+	case "reset":
+		message = `kubeconfig-vault reset [FILE] [--yes]
+
+Close clients and editors. Back up any saved changes you want to keep.
+Reset restores the selected client's original plaintext kubeconfig, stops the
+helper, and permanently removes every local vault generation. A client that
+had no original file is detached. Restoring an original can ask for your key.
+FILE defaults to the same path as setup. Unlink any additional clients first.
+Save or discard an open edit before reset. Type reset to confirm, or pass
+--yes for unattended confirmation. Then run kubeconfig-vault setup [FILE].
+Separate backups and credentials on the security key stay available.`
 	case "edit", "config edit":
 		message = `kubeconfig-vault edit
 

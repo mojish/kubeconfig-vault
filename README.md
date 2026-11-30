@@ -46,6 +46,8 @@ A browser page you didn’t expect can come from a background client. **Decline 
 
 ## Back up and recover
 
+To erase your local vault and start setup again, run `kubeconfig-vault reset`. It restores your linked kubeconfig to its original contents first. [Reset and fresh setup](docs/README.md#start-again-with-a-fresh-vault)
+
 Keep the encrypted backup and the recovery key in separate safe places. Run `kubeconfig-vault recover cluster-backup.age --check` to check the pair without writing a plaintext kubeconfig. For editing, recovery on a new laptop, or restoring your exact original, follow the [user guide](docs/README.md).
 
 Older vaults can continue to unlock with their hidden credentials. To switch to a discoverable credential, [restore a verified backup into a separate vault](docs/README.md#replace-a-lost-security-key-or-switch-to-a-discoverable-credential).
