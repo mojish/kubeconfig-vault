@@ -152,6 +152,16 @@ func TestResetLeavesUnrelatedOrEmptyStateDirectory(t *testing.T) {
 	if err := s.resetCommand([]string{"--yes"}); err != nil {
 		t.Fatal(err)
 	}
+	// Unrelated software can use a private file with this generic name.
+	if err := writeNew(filepath.Join(s.state, "daemon.lock"), []byte("other app")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.resetCommand([]string{"--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.state, "daemon.lock")); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeNew(filepath.Join(s.state, "my-backup.age"), nil); err != nil {
 		t.Fatal(err)
 	}

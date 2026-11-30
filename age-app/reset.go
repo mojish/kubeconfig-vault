@@ -41,9 +41,11 @@ var receiptName = regexp.MustCompile("^rollback-[a-f0-9]{64}\\.sha256(\\.restore
 const resetMarker = ".kubeconfig-vault-resetting"
 
 type resetPlan struct {
-	files      []string
-	receipt    string
-	generation string
+	files         []string
+	receipt       string
+	generation    string
+	hasGeneration bool
+	resuming      bool
 }
 
 // Names and file types suffice. Never follow an entry or decrypt a generation
@@ -76,6 +78,7 @@ func inspectReset(state string) (resetPlan, error) {
 		case parent == "" && name == "daemon.lock" && d.Type().IsRegular():
 			return nil
 		case parent == "" && name == resetMarker && d.Type().IsRegular():
+			plan.resuming = true
 			return nil
 		case parent == "" && name == "session.sock" && d.Type() == os.ModeSocket:
 		case parent == "" && (name == "generations" || name == "edit") && d.IsDir():
@@ -83,6 +86,7 @@ func inspectReset(state string) (resetPlan, error) {
 			return errors.New("an unfinished plaintext edit exists; save it with kubeconfig-vault config lock or discard it with kubeconfig-vault config discard, then retry reset")
 		case parent == "edit" && name == "generation" && d.Type().IsRegular():
 		case parent == "generations" && validID.MatchString(name) && d.IsDir():
+			plan.hasGeneration = true
 		case strings.HasPrefix(parent, "generations/") && validID.MatchString(strings.TrimPrefix(parent, "generations/")) && d.Type().IsRegular() && (name == "kubeconfig" || name == "metadata.json" || name == "vault.age"):
 		default:
 			return fmt.Errorf("unexpected vault entry %q; move it somewhere safe before reset", path)
@@ -126,17 +130,15 @@ func (s *service) resetCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	// An empty --state-dir may be a user-created directory.
+	// "daemon.lock" is a generic name. For an otherwise empty directory,
+	// only our interrupted-reset marker identifies previously erased state.
+	// A stopped, unused directory is already ready for setup.
+	if plan.generation == "" && !plan.hasGeneration && plan.receipt == "" && !plan.resuming {
+		fmt.Fprintln(os.Stdout, "No saved vault to reset.")
+		return nil
+	}
 	if _, err := os.Lstat(filepath.Join(s.state, "daemon.lock")); errors.Is(err, os.ErrNotExist) {
-		resuming, err := existsEntry(filepath.Join(s.state, resetMarker))
-		if err != nil {
-			return err
-		}
-		if !resuming && len(plan.files) == 0 && plan.receipt == "" {
-			fmt.Fprintln(os.Stdout, "No local vault to reset.")
-			return nil
-		}
-		if !resuming {
+		if !plan.resuming {
 			return errors.New("missing helper lock file; cannot identify this directory as vault state")
 		}
 	} else if err != nil {

@@ -16,6 +16,8 @@ The general form is `kubeconfig-vault [global options] COMMAND`. Put global opti
 | `reset [FILE] [--yes]` | Restore the selected linked client, stop the helper and erase every local generation. Uses the same file selection as setup. `--yes` skips the typed confirmation. Open edits, additional linked clients and unexpected files block deletion. [Fresh setup](README.md#start-again-with-a-fresh-vault) |
 | `config repair [--kubeconfig FILE]` | Authenticate and rebuild a missing generated kubeconfig for an already linked client. |
 
+Resetting a missing or empty state directory succeeds. A directory containing only a generic `daemon.lock` file also counts as unused and is preserved.
+
 `setup`, `config link`, `config unlink` and `config repair` use the single file selected by `KUBECONFIG`, or `~/.kube/config` by default. Empty entries and repeats of the same absolute path can appear alongside the selected file. If the list contains multiple different files or only separators, select a file explicitly. Existing aliases to a source follow the link at its resolved target. Setup prints the target before replacing it. Relative CA paths resolve against the selected client path.
 
 Setup and link store the encrypted original next to its target as `FILE.before-kubeconfig-vault.age`. A private receipt binds the target path to that backup’s digest. Keep both until unlink completes. After an interrupted setup, keep the original and rollback in place and repeat setup. A stale client-go `.lock` file can survive a killed writer. Confirm that every Vault and kubectl writer for that file has exited before removing the stale lock.
